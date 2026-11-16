@@ -57,23 +57,25 @@ function memo(name){if(MEMO.g!==GEN){MEMO.g=GEN;MEMO.m={}}return MEMO.m[name]||(
 
 /* ---------- state ---------- */
 function fresh(){return{
-  settings:{examDate:'',theme:'auto',sound:true,vol:0.7,plannerLoaded:false,plannerVer:1,ncertLoaded:false,src:{
+  settings:{examDate:'',theme:'auto',look:'dark',sound:true,vol:0.7,goalMin:0,pomo:{f:25,b:5,l:15,n:4},remind:0,notif:false,wake:true,sriv:[1,3,7,14,30,60],ms:[],plannerLoaded:false,plannerVer:1,ncertLoaded:false,src:{
     phy:{dpp:'PW DPP',qb:'NEETprep Questions'},chem:{dpp:'PW DPP',qb:'NEETprep Questions'},
     zoo:{dpp:'PW DPP',qb:'NEETprep Questions',combo:'Combo Master Class QB'},bot:{dpp:'PW DPP',qb:'NEETprep Questions',combo:'Combo Master Class QB'}}},
-  ch:{phy:[],chem:[],zoo:[],bot:[]},tests:[],plans:{},days:{},mis:{}}}
+  ch:{phy:[],chem:[],zoo:[],bot:[]},tests:[],plans:{},days:{},mis:{},foc:{},dbt:{},rvw:{}}}
 let S=fresh();
 function normalize(st){const f=fresh();const o=Object.assign(f,st||{});
   o.settings=Object.assign(fresh().settings,(st||{}).settings||{});o.settings.src=Object.assign(fresh().settings.src,o.settings.src||{});
-  o.ch=Object.assign(fresh().ch,o.ch||{});o.tests=o.tests||[];o.plans=o.plans||{};o.days=o.days||{};o.mis=o.mis||{};return o}
+  o.ch=Object.assign(fresh().ch,o.ch||{});o.tests=o.tests||[];o.plans=o.plans||{};o.days=o.days||{};o.mis=o.mis||{};o.foc=o.foc||{};o.dbt=o.dbt||{};o.rvw=o.rvw||{};return o}
 
 /* ---------- saving ---------- */
-function docKeys(){const k=['settings','tests','plans',...SUBJ.map(s=>'ch-'+s.k)];Object.keys(S.days).forEach(m=>k.push('days-'+m));Object.keys(S.mis).forEach(m=>k.push('mis-'+m));return k}
+/* Month-by-month documents: days, mistakes, focus sessions, doubts. History never sits in one big record. */
+const MDOCS=['days','mis','foc','dbt'];
+function docKeys(){const k=['settings','tests','plans',...SUBJ.map(s=>'ch-'+s.k)];MDOCS.forEach(p=>Object.keys(S[p]).forEach(m=>k.push(p+'-'+m)));k.push('rvw');return k}
 function getDocVal(k){if(k==='settings')return S.settings;if(k==='tests')return S.tests;if(k==='plans')return S.plans;
-  if(k.startsWith('ch-'))return S.ch[k.slice(3)]||[];if(k.startsWith('days-'))return S.days[k.slice(5)]??null;if(k.startsWith('mis-'))return S.mis[k.slice(4)]??null;return null}
+  if(k==='rvw')return S.rvw;if(k.startsWith('ch-'))return S.ch[k.slice(3)]||[];const i=k.indexOf('-'),p=k.slice(0,i);if(MDOCS.includes(p))return S[p][k.slice(i+1)]??null;return null}
 function applyDoc(k,v){GEN++;v=clone(v);
-  if(k.startsWith('days-')){const m=k.slice(5);if(v==null)delete S.days[m];else S.days[m]=v;return}
-  if(k.startsWith('mis-')){const m=k.slice(4);if(v==null)delete S.mis[m];else S.mis[m]=v;return}
+  {const i=k.indexOf('-'),p=k.slice(0,i);if(i>0&&MDOCS.includes(p)){const m=k.slice(i+1);if(v==null)delete S[p][m];else S[p][m]=v;return}}
   if(v==null)return;
+  if(k==='rvw'){S.rvw=v;return}
   if(k==='settings'){S.settings=normalize({settings:v}).settings;return}
   if(k==='tests'){S.tests=v;return} if(k==='plans'){S.plans=v;return}
   if(k.startsWith('ch-')&&SBY[k.slice(3)])S.ch[k.slice(3)]=v;
@@ -127,7 +129,7 @@ function saveUi(state){const el=$('topsub');if(!el)return;
   if(state==null&&store.mode==='cloud')state=!navigator.onLine&&store.dirty.size?'offline':store.dirty.size?'saving':'saved';
   let s;if(store.mode==='cloud')s=state==='offline'?'📴 Offline · saved on this device, syncs later':state==='saving'?'Saving…':state==='error'?'⚠️ Not synced yet, retrying':'☁️ Synced to your account';
   else if(store.mode==='local')s='📱 Saved on this device only';else s='Opening…';
-  el.textContent=cd+s;
+  el.innerHTML=ICO(esc(cd+s));
   const b=$('savebtn'),l=$('savelbl');if(b&&l){const dirty=UNSAVED||state==='saving'||(state!=='offline'&&store.dirty.size>0);const bad=state==='error';
     l.textContent=bad?'Retry':state==='saving'&&!UNSAVED?'Saving…':dirty?'Save':'Saved';b.className='savebtn '+(bad?'bad':dirty?'dirty':'done');
     b.title=bad?'Not saved yet. Tap to try again':dirty?'Save the change now':'All changes are saved'}}
@@ -247,40 +249,6 @@ function monthProgress(ym){const p=plan(ym),r=monthRange(ym);let ln=0,ld=0;
   const td=tl.filter(t=>t.given).length;const tot=ln+p.rev.length+tl.length;
   return{ln,ld,rn:p.rev.length,rd,tn:tl.length,td,pc:tot?pct(ld+rd+td,tot):null}}
 
-/* ---------- sounds (made in the browser, no files) ---------- */
-/* Voices: soft UI clicks (filtered noise), glassy bell notes (sine + bright partial), smooth glides. All through one compressor. */
-const SND={ctx:null,out:null,nz:null,played:false,demo:false,
-  get(){if(S.settings.sound===false||!(S.settings.vol>0))return null;try{if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;const c=this.ctx=new AC();
-      const comp=c.createDynamicsCompressor();comp.threshold.value=-18;comp.knee.value=12;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.2;
-      this.out=c.createGain();this.out.gain.value=.9;this.out.connect(comp);comp.connect(c.destination);
-      const b=c.createBuffer(1,Math.floor(c.sampleRate*.25),c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;this.nz=b}
-    if(this.ctx.state==='suspended')this.ctx.resume();return this.ctx}catch(e){return null}},
-  lv(v){return Math.max(0.0002,v*(S.settings.vol??0.7))},
-  env(g,now,v,a,d){g.gain.setValueAtTime(0.0001,now);g.gain.exponentialRampToValueAtTime(this.lv(v),now+a);g.gain.exponentialRampToValueAtTime(0.0001,now+d)},
-  bell(f,t0,d,v){const c=this.ctx,now=c.currentTime+t0;[[1,1,'sine'],[2.01,.28,'sine'],[3.98,.08,'triangle']].forEach(([m,a,ty])=>{const o=c.createOscillator(),g=c.createGain();o.type=ty;o.frequency.setValueAtTime(f*m,now);this.env(g,now,v*a,.006,m>1?d*.55:d);o.connect(g);g.connect(this.out);o.start(now);o.stop(now+d+.05)})},
-  glide(f1,f2,t0,d,v,ty){const c=this.ctx,now=c.currentTime+t0;const o=c.createOscillator(),g=c.createGain(),lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;o.type=ty||'sine';o.frequency.setValueAtTime(f1,now);o.frequency.exponentialRampToValueAtTime(f2,now+d*.8);this.env(g,now,v,.008,d);o.connect(lp);lp.connect(g);g.connect(this.out);o.start(now);o.stop(now+d+.05)},
-  click(t0,f,v,d){const c=this.ctx,now=c.currentTime+t0;const s=c.createBufferSource(),bp=c.createBiquadFilter(),g=c.createGain();s.buffer=this.nz;bp.type='bandpass';bp.frequency.value=f;bp.Q.value=1.4;this.env(g,now,v,.002,d||.035);s.connect(bp);bp.connect(g);g.connect(this.out);s.start(now);s.stop(now+(d||.035)+.02)},
-  whoosh(t0,f1,f2,d,v){const c=this.ctx,now=c.currentTime+t0;const s=c.createBufferSource(),bp=c.createBiquadFilter(),g=c.createGain();s.buffer=this.nz;s.loop=true;bp.type='bandpass';bp.Q.value=.9;bp.frequency.setValueAtTime(f1,now);bp.frequency.exponentialRampToValueAtTime(f2,now+d);this.env(g,now,v,d*.4,d);s.connect(bp);bp.connect(g);g.connect(this.out);s.start(now);s.stop(now+d+.03)},
-  play(kind){this.played=true;if(!this.demo&&FX.cele[kind])FX.burst(FX.cele[kind]);if(kind==='on'||kind==='lecture'||kind==='chapter')try{navigator.vibrate&&navigator.vibrate(kind==='on'?8:[12,40,18])}catch(e){}
-    const c=this.get();if(!c)return;const B=(...a)=>this.bell(...a),G=(...a)=>this.glide(...a),K=(...a)=>this.click(...a);
-    try{switch(kind){
-      case 'nav':K(0,2600,.16,.03);B(1318,.005,.09,.035);break;
-      case 'tap':K(0,3400,.13,.025);break;
-      case 'on':K(0,3000,.14,.02);G(620,1240,0,.09,.13);B(1568,.06,.22,.07);break;
-      case 'off':K(0,1800,.11,.02);G(760,380,0,.13,.09);break;
-      case 'rev':B(1047,0,.35,.09);B(1568,.08,.45,.08);break;
-      case 'add':B(784,0,.22,.08);B(1175,.07,.3,.08);K(0,2800,.08,.02);break;
-      case 'remove':G(420,150,0,.18,.12,'triangle');K(0,900,.12,.05);break;
-      case 'lecture':[1047,1319,1568,2093].forEach((f,i)=>B(f,i*.075,.45,.085));B(3136,.32,.5,.025);break;
-      case 'chapter':[523,659,784].forEach(f=>B(f,0,.7,.06));[1047,1319,1568,2093].forEach((f,i)=>B(f,.14+i*.09,.6,.08));[2637,3136,3520].forEach((f,i)=>B(f,.55+i*.06,.5,.025));this.whoosh(0,600,4200,.5,.05);break;
-      case 'test':[784,988,1175].forEach(f=>B(f,0,.8,.05));B(1568,.16,.8,.08);B(1976,.3,.9,.07);this.whoosh(0,800,3000,.4,.04);break;
-      case 'up':K(0,3600,.12,.02);B(1760,.004,.06,.03);break;
-      case 'down':K(0,2200,.12,.02);B(1175,.004,.06,.03);break;
-      case 'open':this.whoosh(0,500,2200,.18,.07);B(988,.05,.18,.04);break;
-      case 'close':this.whoosh(0,2000,500,.15,.06);break;
-      case 'save':B(1319,0,.25,.07);B(1976,.07,.35,.07);break;
-      case 'err':G(330,300,0,.16,.1,'triangle');G(262,240,.15,.22,.1,'triangle');break;
-    }}catch(e){}}};
 /* Motion helpers: count-from-previous rings and bars, confetti, tap pop. */
 const FX={cele:{lecture:1,chapter:2,test:2},x:innerWidth/2,y:innerHeight/2,mem:{},i:0,ctx:'r',
   reduced(){try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}},
@@ -294,7 +262,7 @@ document.addEventListener('pointerdown',e=>{FX.x=e.clientX;FX.y=e.clientY},{pass
 /* Chart tooltip: hover on desktop, tap on phone. Any element with data-tip shows it. */
 const TIP={el:null,cur:null,
   show(t,x,y){if(!this.el){this.el=document.createElement('div');this.el.className='tip';this.el.setAttribute('role','status');document.body.appendChild(this.el)}
-    this.el.textContent=t;this.el.hidden=false;const r=this.el.getBoundingClientRect();let L=Math.min(Math.max(8,x-r.width/2),innerWidth-r.width-8),T=y-r.height-14;if(T<8)T=y+18;this.el.style.left=L+'px';this.el.style.top=T+'px';this.el.classList.add('on')},
+    this.el.textContent=ICO.strip(t);this.el.hidden=false;const r=this.el.getBoundingClientRect();let L=Math.min(Math.max(8,x-r.width/2),innerWidth-r.width-8),T=y-r.height-14;if(T<8)T=y+18;this.el.style.left=L+'px';this.el.style.top=T+'px';this.el.classList.add('on')},
   hide(){if(this.el){this.el.classList.remove('on');this.el.hidden=true}this.cur&&this.cur.classList.remove('tipon');this.cur=null}};
 document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const t=e.target.closest('[data-tip]');if(!t){TIP.hide();return}if(TIP.cur!==t){TIP.cur&&TIP.cur.classList.remove('tipon');TIP.cur=t;t.classList.add('tipon')}const b=t.getBoundingClientRect();TIP.show(t.dataset.tip,b.left+b.width/2,b.top)});
 document.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;const t=e.target.closest('[data-tip]');if(!t){TIP.hide();return}TIP.cur&&TIP.cur.classList.remove('tipon');TIP.cur=t;t.classList.add('tipon');const b=t.getBoundingClientRect();TIP.show(t.dataset.tip,b.left+b.width/2,b.top)},{passive:true});
@@ -315,7 +283,7 @@ const ring=(p,c,cls)=>{const v=clamp(p||0,0,100),f=FX.from(v);return`<div class=
 const sc=s=>'c-'+s;
 function emptyBox(msg,btn){return`<div class="empty">${msg}${btn?`<div style="margin-top:10px">${btn}</div>`:''}</div>`}
 function chOptions(filter,sel){return SUBJ.map(s=>{const cs=S.ch[s.k].filter(c=>filter(c,s.k));if(!cs.length)return'';
-  return`<optgroup label="${s.e} ${s.n}">${cs.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('')}</optgroup>`}).join('')}
+  return`<optgroup label="${s.n}">${cs.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('')}</optgroup>`}).join('')}
 const sylCount=t=>SUBJ.reduce((a,s)=>a+(t.syl?.[s.k]||[]).length,0);
 function sylHtml(t){const b=SUBJ.map(s=>{const a=t.syl?.[s.k]||[];if(!a.length)return'';
     return`<div class="sylsub ${sc(s.k)}"><div class="sylh"><span>${s.e}</span><b>${s.n}</b><span class="grow"></span><span class="pill">${a.length} chapter${a.length>1?'s':''}</span></div><ol>${a.map(e=>{const n=sylNotes(e,1);const full=/\(complete chapter\)/i.test(e);
@@ -335,12 +303,12 @@ function vToday(){const dn=V.day,td=today(),r=dayRec(dn),items=r?.items||[];cons
     <div class="hero-top"><div class="grow"><div class="eyebrow">${isT?'Today':dn<td?'Past day':'Planning ahead'}${wd(dn)===6?' · Old test day':wd(dn)===0?' · Test day':''}</div>
       <h1>${fLong(dn)}</h1>
       <div class="hchips"><span class="hchip">🔥 <b class="num">${stk}</b> day streak</span>${ex!=null?`<span class="hchip">⏳ <b class="num">${ex}</b> days to NEET</span>`:''}</div></div>
-      ${ring(p,null,'onb')}</div>
+      <div class="hrings"><div class="hring">${ring(p,null,'onb')}<small>Checklist</small></div>${FEAT.goalRing(dn)}</div></div>
     <div class="daynav">
       <button class="hbtn" data-act="day" data-d="-1">‹ Prev</button>
       ${isT?'':`<button class="hbtn solid" data-act="day" data-d="0">Today</button>`}
       <button class="hbtn" data-act="day" data-d="1">Next ›</button></div>
-  </div>
+  </div>${FEAT.todayExtra(dn)}
   <div class="row carryrow"><button class="btn sm ghost" data-act="carry">↪️ Bring unfinished from previous day</button></div>
   <div class="sched">${blocks.map(b=>`<div class="${isT&&nowH>=b[0]&&nowH<b[1]?'now':''}"><b>${b[2]}</b>${b[3]}</div>`).join('')}</div>`;
   // tests
@@ -387,7 +355,7 @@ function taskHtml(it,i,dn){const f=findCh(it.ch);if(!f)return'';const c=f.c,s=f.
   return''}
 
 /* ---------- WEEK ---------- */
-function monthBar(){return`<div class="monthbar"><button class="iconbtn" data-act="ym" data-d="-1" aria-label="Previous month">‹</button><h1>${ymLabel(V.ym)}</h1><button class="iconbtn" data-act="ym" data-d="1" aria-label="Next month">›</button></div>`}
+function monthBar(){return`<div class="seg planseg">${[['week','🗓️ Week'],['month','📆 Month']].map(([t,n])=>`<button data-act="go" data-tab="${t}" aria-pressed="${V.tab===t}">${n}</button>`).join('')}</div><div class="monthbar"><button class="iconbtn" data-act="ym" data-d="-1" aria-label="Previous month">‹</button><h1>${ymLabel(V.ym)}</h1><button class="iconbtn" data-act="ym" data-d="1" aria-label="Next month">›</button></div>`}
 /* Chapters are always listed under their subject: Physics, Chemistry, Zoology, Botany. */
 function bySubj(list,idOf){const g={};list.forEach(x=>{const f=findCh(idOf?idOf(x):x);if(f)(g[f.s]=g[f.s]||[]).push({x,f})});return g}
 function sgroups(g,row){return`<div class="sgrid">${SUBJ.filter(s=>g[s.k]?.length).map(s=>`<div class="subj ${sc(s.k)}"><div class="subj-h"><span>${s.e}</span><h3>${s.n}</h3><span class="grow"></span><span class="pill">${g[s.k].length} chapter${g[s.k].length===1?'':'s'}</span></div><div class="sublist">${g[s.k].map(row).join('')}</div></div>`).join('')}</div>`}
@@ -510,7 +478,8 @@ function vTests(){const td=today();const up=upcomingTests(),old=pendingOld(),giv
   h+=`<section class="sec"><div class="seg" role="group">
     <button data-act="tt" data-v="up" aria-pressed="${V.tt==='up'}">📅 Upcoming (${up.length})</button>
     <button data-act="tt" data-v="old" aria-pressed="${V.tt==='old'}">🟠 Old (${old.length})</button>
-    <button data-act="tt" data-v="giv" aria-pressed="${V.tt==='giv'}">✅ Given (${giv.length})</button></div><div class="stack cgrid" style="margin-top:12px">`;
+    <button data-act="tt" data-v="giv" aria-pressed="${V.tt==='giv'}">✅ Given (${giv.length})</button><button data-act="tt" data-v="ana" aria-pressed="${V.tt==='ana'}">📊 Analysis</button></div><div class="stack cgrid" style="margin-top:12px">`;
+  if(V.tt==='ana')return h+`</div></section>`+FEAT.vAnalysis();
   const list=V.tt==='up'?up:V.tt==='old'?old:giv;
   if(!list.length)h+=emptyBox(V.tt==='giv'?'No test marked as given yet.':V.tt==='old'?'No pending old tests. 🎉':'No upcoming tests.');
   {const L=[];list.forEach(t=>L.push(()=>{let h='';const d=tDn(t),miss=!t.given&&d!=null&&d<td;const m=t.m||{};const sp=scorePct(t);
@@ -535,8 +504,8 @@ function chartHtml(){const g=S.tests.filter(t=>t.given&&scorePct(t)!=null).sort(
   return s+`</svg>`}
 
 /* ---------- DASHBOARD ---------- */
-function vDash(){const seg=`<div class="seg" role="group" aria-label="Stats view">${[['ov','📊 Overview'],['ch','📈 Progress'],['rv','🔁 Revisions']].map(([k,n])=>`<button data-act="dv" data-v="${k}" aria-pressed="${V.dv===k}">${n}</button>`).join('')}</div>`;
-  return seg+`<div class="dvbody">${V.dv==='ch'?vCharts():V.dv==='rv'?vRevs():vOverview()}</div>`}
+function vDash(){const seg=`<div class="seg" role="group" aria-label="Stats view">${[['ov','📊 Overview'],['ch','📈 Progress'],['rv','🔁 Revisions'],['wr','📝 Weekly review']].map(([k,n])=>`<button data-act="dv" data-v="${k}" aria-pressed="${V.dv===k}">${n}</button>`).join('')}</div>`;
+  return seg+`<div class="dvbody">${V.dv==='ch'?vCharts():V.dv==='rv'?vRevs():V.dv==='wr'?FEAT.vReview():vOverview()}</div>`}
 
 /* ---------- PROGRESS CHARTS ---------- */
 const STEPN={w:'🎬 Watch',l:'📖 Learn',d:'📝 DPP',q:'❓ Question bank',c:'🧩 Combo QB'};
@@ -647,14 +616,15 @@ function vOverview(){const td=today();const ex=examDays();const stk=streak();con
   h+=`<section class="sec"><div class="grid2">
     <div class="card"><div class="small muted">🔵 Next upcoming test</div>${nx?`<div style="font-weight:700;font-size:17px">${esc(nx.name)}</div><div class="small muted">${fShort(tDn(nx))} · ${tDn(nx)===td?'today':'in '+(tDn(nx)-td)+' days'}</div>`:'<div class="muted">None</div>'}</div>
     <div class="card"><div class="small muted">📈 Last score</div>${last?`<div style="font-weight:700;font-size:17px">${scorePct(last)}%</div><div class="small muted">${esc(last.name)}</div>`:'<div class="muted">No marks entered yet</div>'}</div></div></section>`;
+  h+=FEAT.overviewExtra();
   const top=mistakeRank().slice(0,3);
   h+=`<section class="sec"><div class="sec-h"><h2>🔍 Revise these first</h2><span class="sub">Most mistakes</span></div><div class="card stack">${top.length?top.map(x=>`<div class="row ${sc(x.s)}"><span class="dot"></span><span class="grow">${esc(x.name)}</span><b class="num">${x.n}</b></div>`).join(''):'<div class="muted small">No mistakes logged yet.</div>'}</div></section>`;
   return h}
 
 /* ---------- MISTAKES ---------- */
-function allMis(){return Object.values(S.mis).flat().filter(Boolean)}
-function mistakeRank(filter){const m={};allMis().filter(x=>!filter||filter==='all'||x.s===filter).forEach(x=>{const k=x.s+'|'+x.ch;(m[k]=m[k]||{s:x.s,name:x.ch,n:0,t:{}}).n++;m[k].t[x.type]=(m[k].t[x.type]||0)+1});return Object.values(m).sort((a,b)=>b.n-a.n)}
-function vMistakes(){const f=V.misF;const rank=mistakeRank(f);const all=allMis().filter(x=>f==='all'||x.s===f).sort((a,b)=>b.d-a.d);
+function allMis(){const m=memo('am');let v=m.get(0);if(!v){v=Object.values(S.mis).flat().filter(Boolean);m.set(0,v)}return v}
+function mistakeRank(filter){const mm=memo('mr'),key=filter||'all';if(mm.has(key))return mm.get(key);const m={};allMis().filter(x=>!filter||filter==='all'||x.s===filter).forEach(x=>{const k=x.s+'|'+x.ch;(m[k]=m[k]||{s:x.s,name:x.ch,n:0,t:{}}).n++;m[k].t[x.type]=(m[k].t[x.type]||0)+1});const out=Object.values(m).sort((a,b)=>b.n-a.n);mm.set(key,out);return out}
+function vMistakes(){const f=V.misF;const rank=mistakeRank(f);const all=FEAT.misAll(f);
   let h=`<div class="row"><h1 class="grow" style="font-size:22px">🔍 Mistake log</h1><button class="btn pri" data-act="addmis">＋ Log a mistake</button></div>
   <div class="chips" style="margin-top:12px"><button class="chip" data-act="misf" data-v="all" aria-pressed="${f==='all'}">All</button>${SUBJ.map(s=>`<button class="chip ${sc(s.k)}" data-act="misf" data-v="${s.k}" aria-pressed="${f===s.k}">${s.e} ${s.n}</button>`).join('')}</div>`;
   const tc={};all.forEach(x=>tc[x.type]=(tc[x.type]||0)+1);
@@ -664,9 +634,9 @@ function vMistakes(){const f=V.misF;const rank=mistakeRank(f);const all=allMis()
   if(!rank.length)h+=`<div class="muted small">Nothing logged yet. After a test or DPP, log each mistake here.</div>`;
   rank.slice(0,12).forEach(x=>h+=`<div class="${sc(x.s)}"><div class="row"><span class="dot"></span><span class="grow">${esc(x.name)}</span><b class="num">${x.n}</b></div><div class="stack-bar" style="margin-top:5px;width:${Math.max(8,pct(x.n,mx))}%">${MTYPES.map(t=>x.t[t.k]?`<i style="width:${pct(x.t[t.k],x.n)}%;background:${t.c}" title="${t.n}"></i>`:'').join('')}</div></div>`);
   if(rank.length)h+=`<div class="chips small">${MTYPES.map(t=>`<span class="pill"><span class="dot" style="background:${t.c}"></span>${t.n}</span>`).join('')}</div>`;
-  h+=`</div></section><section class="sec"><div class="sec-h"><h2>🗒️ Recent mistakes</h2></div><div class="stack cgrid">`;
+  h+=`</div></section><section class="sec"><div class="sec-h"><h2>🗒️ Mistake notebook</h2><span class="sub">${all.length} shown</span></div>${FEAT.misTools()}<div class="stack">`;
   if(!all.length)h+=emptyBox('No mistakes logged.');
-  {const L=[];all.slice(0,60).forEach(x=>L.push(()=>{let h='';const t=MTYPES.find(m=>m.k===x.type)||MTYPES[0];h+=`<div class="card ${sc(x.s)}"><div class="row" style="flex-wrap:nowrap"><span class="dot"></span><div class="grow"><b>${esc(x.ch)}</b>${x.topic?` · ${esc(x.topic)}`:''}<div class="small muted">${t.e} ${t.n} · ${esc(x.src||'')} · ${fDM(x.d)}</div></div><button class="x" data-act="rmmis" data-id="${x.id}" data-m="${toIso(x.d).slice(0,7)}" aria-label="Delete">✕</button></div></div>`;return h}));h+=MORE.list(L,8)}
+  h+=FEAT.misList(all);
   return h+`</div></section>`}
 
 /* ---------- SYLLABUS ---------- */
@@ -702,11 +672,10 @@ function vSettings(){const st=S.settings;
     <label class="f">DPP source<input type="text" data-chg="src" data-s="${s.k}" data-f="dpp" value="${esc(st.src[s.k]?.dpp||'')}"></label>
     <label class="f">Question bank<input type="text" data-chg="src" data-s="${s.k}" data-f="qb" value="${esc(st.src[s.k]?.qb||'')}"></label>
     ${s.bio?`<label class="f">Combo question bank<input type="text" data-chg="src" data-s="${s.k}" data-f="combo" value="${esc(st.src[s.k]?.combo||'')}"></label>`:''}</div></div>`).join('')}<button class="btn pri" data-act="savenow">💾 Save the change</button></div></section>
-  <section class="sec"><div class="sec-h"><h2>🌓 Look</h2></div><div class="seg">${['auto','light','dark'].map(t=>`<button data-act="theme" data-v="${t}" aria-pressed="${st.theme===t}">${t==='auto'?'🖥️ Auto':t==='light'?'☀️ Light':'🌙 Dark'}</button>`).join('')}</div></section>
+  <section class="sec"><div class="sec-h"><h2>🌓 Look</h2></div><div class="seg">${[['dark','🌙 Dark glass'],['light','☀️ Light glass']].map(([v,n])=>`<button data-act="look" data-v="${v}" aria-pressed="${(st.look||'dark')===v}">${n}</button>`).join('')}</div></section>
   <section class="sec"><div class="sec-h"><h2>✨ Glass effect</h2></div><div class="seg">${[['full','💎 Full blur'],['lite','🪶 Light']].map(([v,n])=>`<button data-act="glass" data-v="${v}" aria-pressed="${(st.glass||'full')===v}">${n}</button>`).join('')}</div>
     <div class="small muted" style="margin-top:6px">For computers. Full: every card is frosted glass. Light: only the bars and pop-ups blur. On phones, cards always skip the blur (it looks the same over the soft background) so scrolling stays smooth.</div></section>
-  <section class="sec"><div class="sec-h"><h2>🔊 Sounds</h2><button class="btn sm" data-act="sndtest">▶️ Test</button></div><div class="seg">${[[0,'🔇 Off'],[0.35,'🔉 Soft'],[0.7,'🔊 Normal'],[1,'📢 Loud']].map(([v,n])=>`<button data-act="snd" data-v="${v}" aria-pressed="${(st.sound===false?0:st.vol)===v}">${n}</button>`).join('')}</div>
-    <div class="small muted" style="margin-top:6px">Different sounds for ticking ✓, unticking, a finished lecture 🎉, a completed chapter 🏆, a saved test 🎯, adding, deleting, switching screens and mistakes ⚠️.</div></section>
+  ${FEAT.soundHtml()}${FEAT.settingsHtml()}
   ${accountHtml()}
   <section class="sec"><div class="sec-h"><h2>💾 Backup</h2></div><div class="card stack">
     <div class="small">${store.mode==='cloud'?'☁️ Your data is saved on this device and synced to your account. Sign in on phone and laptop and you see the same data.':'📱 Right now your data is saved only on this device. Use backups to be safe, or sign in above to sync.'}</div>
@@ -729,7 +698,7 @@ function accountHtml(){if(!CLOUD.on)return'';const se=CLOUD.sess;const ago=store
     <div class="small">Sign in to keep phone and laptop in step. Use the same email and password on each device.</div>
     <div class="fgrid"><label class="f">Email<input type="email" id="acemail" autocomplete="email" inputmode="email"></label><label class="f">Password<input type="password" id="acpw" autocomplete="current-password"></label></div>
     <div id="acerr" class="err" hidden></div>
-    <div class="row"><button class="btn pri" data-act="signin">Sign in</button><button class="btn" data-act="signup">Create account</button></div>
+    <div class="row"><button class="btn pri" data-act="signin">Sign in</button><button class="btn" data-act="signup">Create account</button></div>${FEAT.googleBtn()}
     <div class="small muted">First time: tap Create account, open the email you get and tap its link, then come back and Sign in.</div>`}</div></section>`}
 
 /* ---------- render ---------- */
@@ -741,26 +710,26 @@ const MORE={q:[],n:0,tok:0,
   html(a){return a.map(f=>f()||'').join('')},
   list(items,first){if(items.length<=first)return this.html(items);const id='mo'+(++this.n);this.q.push({id,items:items.slice(first)});return this.html(items.slice(0,first))+`<i data-more="${id}" hidden></i>`},
   step(){const j=this.q[0];if(!j)return false;const mk=document.querySelector(`[data-more="${j.id}"]`);if(!mk){this.q.shift();return this.q.length>0}
-    mk.insertAdjacentHTML('beforebegin',this.html(j.items.splice(0,8)));if(!j.items.length){mk.remove();this.q.shift()}return this.q.length>0},
+    mk.insertAdjacentHTML('beforebegin',ICO(this.html(j.items.splice(0,8))));if(!j.items.length){mk.remove();this.q.shift()}return this.q.length>0},
   fill(y){const tok=++this.tok;/* only when returning to a scrolled-down spot must the rest be drawn first, so the page can scroll back there */
     if(y>0)while(this.q.length&&document.documentElement.scrollHeight<y+innerHeight*1.3)this.step();
     const go=()=>{if(tok!==this.tok)return;if(this.step())setTimeout(go,0)};if(this.q.length)requestAnimationFrame(()=>setTimeout(go,0))}};
-function render(){TIP.hide();const y=window.scrollY;const m=$('main');FX.ctx='r';FX.i=0;MORE.q=[];m.innerHTML=VIEWS[V.tab]();MORE.fill(y);
+function render(){TIP.hide();const y=window.scrollY;const m=$('main');FX.ctx='r';FX.i=0;MORE.q=[];m.innerHTML=ICO((VIEWS[V.tab]||VIEWS.today)());VL.mount();MORE.fill(y);
   {const wc=m.querySelector('.wkchips'),b=wc&&wc.querySelector('[aria-pressed="true"]');if(b&&wc.scrollWidth>wc.clientWidth)wc.scrollLeft=b.offsetLeft-wc.offsetLeft-(wc.clientWidth-b.offsetWidth)/2} /* phones: keep the chosen week in view */
-  if(ENTER){m.className='wrap';void m.offsetWidth;m.classList.add('enter');if(ENTER!=='up')m.classList.add(ENTER);[...m.children].forEach((c,i)=>c.style.animationDelay=Math.min(i,10)*40+'ms');clearTimeout(render.t);render.t=setTimeout(()=>{m.className='wrap'},900);ENTER=null}
-  document.querySelectorAll('[data-act="go"]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===V.tab?'page':'false'));saveUi(store.dirty.size?'saving':'saved');window.scrollTo(0,y)}
+  if(ENTER){FXN.count(m);m.className='wrap';void m.offsetWidth;m.classList.add('enter');if(ENTER!=='up')m.classList.add(ENTER);[...m.children].forEach((c,i)=>c.style.animationDelay=Math.min(i,10)*40+'ms');clearTimeout(render.t);render.t=setTimeout(()=>{m.className='wrap'},900);ENTER=null}
+  SHELL.sync();saveUi(store.dirty.size?'saving':'saved');window.scrollTo(0,y)}
 let pendingRender=false;
 function softRender(){const a=document.activeElement;if(M||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){pendingRender=true;return}render()}
 document.addEventListener('focusout',()=>{if(pendingRender&&!M){setTimeout(()=>{const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){pendingRender=false;render()}},50)}});
 function go(tab){V.tab=tab;ENTER='up';window.scrollTo(0,0);render()}
-let tTimer;function toast(msg,kind){if(kind)SND.play(kind);const t=$('toast');t.textContent=msg;t.classList.toggle('bad',kind==='err');t.hidden=false;t.classList.remove('show');void t.offsetWidth;t.classList.add('show');clearTimeout(tTimer);tTimer=setTimeout(()=>{t.classList.remove('show');tTimer=setTimeout(()=>t.hidden=true,300)},2600)}
-function applyTheme(){const t=S.settings.theme;const r=document.documentElement;r.classList.toggle('glass-lite',S.settings.glass==='lite');if(t==='light'||t==='dark')r.setAttribute('data-theme',t);else if(hostTheme)r.setAttribute('data-theme',hostTheme);else r.removeAttribute('data-theme');
+let tTimer;function toast(msg,kind){if(kind)SND.play(kind);const t=$('toast');t.innerHTML=ICO(esc(msg));t.classList.toggle('bad',kind==='err');t.hidden=false;t.classList.remove('show');void t.offsetWidth;t.classList.add('show');clearTimeout(tTimer);tTimer=setTimeout(()=>{t.classList.remove('show');tTimer=setTimeout(()=>t.hidden=true,300)},2600)}
+function applyTheme(){const r=document.documentElement;r.setAttribute('data-theme',S.settings.look==='light'?'light':'dark');r.classList.toggle('glass-lite',S.settings.glass==='lite');
   const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=getComputedStyle(r).getPropertyValue('--bar').trim()||m.content}
 
 /* ---------- modal ---------- */
 function openM(m){M=m;M.st=M.st||{};renderM()}
 function renderM(){if(!M){$('modal').innerHTML='';return}const old=$('modal').querySelector('.sheet');const top=old?old.scrollTop:0;FX.ctx='m';FX.i=0;
-  $('modal').innerHTML=`<div class="scrim ${old?'':'in'}" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(M.title)}"><div class="sheet-h"><h2>${M.title}</h2><button class="x" data-act="closem" aria-label="Close">✕</button></div>${M.body()}</div></div>`;FX.ctx='r';
+  $('modal').innerHTML=ICO(`<div class="scrim ${old?'':'in'}" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(M.title)}"><div class="sheet-h"><h2>${M.title}</h2><button class="x" data-act="closem" aria-label="Close">✕</button></div>${M.body()}</div></div>`);FX.ctx='r';VL.mount();
   if(old)$('modal').querySelector('.sheet').scrollTop=top}
 function closeM(){const sc=$('modal').querySelector('.scrim');if(sc&&!FX.reduced()){const g=sc.cloneNode(true);g.classList.remove('in');g.classList.add('out');g.removeAttribute('data-act');g.querySelectorAll('[data-act],[data-chg],[id]').forEach(x=>{x.removeAttribute('data-act');x.removeAttribute('data-chg');x.removeAttribute('id')});document.body.appendChild(g);setTimeout(()=>g.remove(),260)}
   M=null;renderM();if(pendingRender){pendingRender=false}render()}
@@ -802,6 +771,7 @@ function mMistake(src){const s0=V.misF!=='all'?V.misF:'phy';
       <div class="f small" style="font-weight:600;color:var(--muted)">Type of mistake</div>
       <div class="chips">${MTYPES.map(t=>`<button class="chip" data-act="mset" data-k="type" data-v="${t.k}" aria-pressed="${st.type===t.k}">${t.e} ${t.n}</button>`).join('')}</div>
       <div class="fgrid"><label class="f">From<select id="mmsrc">${srcs.map(x=>`<option ${x===src?'selected':''}>${esc(x)}</option>`).join('')}</select></label><label class="f">Date<input type="date" id="mmdate" value="${toIso(today())}"></label></div>
+      <label class="f">What went wrong / the correct idea (optional)<textarea id="mmnote" placeholder="Write the fix in one line"></textarea></label>
       <div id="mmerr" class="err" hidden></div><button class="btn pri full" data-act="msavemis">Save mistake</button></div>`}})}
 /* chapter checklist */
 function mChapter(id){const f0=findCh(id);openM({title:'📖 Chapter checklist',st:{edit:!!f0&&!f0.c.lec,del:false},body(){const f=findCh(id);if(!f)return'<div>Deleted.</div>';const c=f.c,s=f.s,st=this.st,cs=chStats(c,s),td=today();
@@ -952,7 +922,7 @@ const A={
   msavemis:()=>{const st=M.st,e=$('mmerr');let name='',chId=null;const sel=$('mmch')?.value;
     if(sel&&sel!=='__other'){chId=sel;name=findCh(sel)?.c.name||''}else name=($('mmchtxt')?.value||'').trim();
     if(!name){e.textContent='Choose or type the chapter.';e.hidden=false;return}const dd=$('mmdate').value;if(!dd){e.textContent='Enter a date.';e.hidden=false;return}
-    const dn=toDn(dd),m=dd.slice(0,7);(S.mis[m]=S.mis[m]||[]).push({id:uid(),d:dn,s:st.s,ch:name,chId,topic:$('mmtopic').value.trim(),type:st.type,src:$('mmsrc').value});
+    const dn=toDn(dd),m=dd.slice(0,7);(S.mis[m]=S.mis[m]||[]).push({id:uid(),d:dn,s:st.s,ch:name,chId,topic:$('mmtopic').value.trim(),type:st.type,src:$('mmsrc').value,note:($('mmnote')?.value||'').trim()});
     store.mark('mis-'+m);closeM();toast('Mistake logged 🔍')},
   rmmis:d=>{const a=S.mis[d.m];if(!a)return;S.mis[d.m]=a.filter(x=>x.id!==d.id);store.mark('mis-'+d.m);render()},
   addch:()=>{const s=V.syl,n=$('newch').value.trim(),l=parseInt($('newlec').value,10),e=$('newcherr');
@@ -1055,13 +1025,13 @@ function tryImport(text){let o;try{o=JSON.parse(text)}catch(e){toast('This is no
   openM({title:'⬆️ Restore backup?',st:{data:o},body(){return`<div class="stack"><div>Backup from <b>${esc((o.exported||'').slice(0,10))}</b>: ${n} chapters, ${(o.state.tests||[]).length} tests.</div><div class="backlog card lab">This replaces ALL current data.</div><button class="btn pri" data-act="mdoimport">Yes, restore</button><button class="btn" data-act="closem">Cancel</button></div>`}})}
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const act=el.dataset.act;if(act==='scrim'){if(e.target===el){SND.play('close');closeM()}return}const fn=A[act];if(!fn)return;e.preventDefault();GEN++;
   SND.played=false;try{const r=fn(el.dataset,el);if(r&&r.catch)r.catch(err=>{console.error(err);toast('⚠️ That did not work. Please try again.','err')})}catch(err){console.error(err);toast('⚠️ That did not work. Please try again.','err');return}
-  if(!SND.played){let k=DEFSND[act];if(!k&&el.dataset.d)k=+el.dataset.d>0?'up':'down';if(k)SND.play(k)}
+  FEAT.after(act);if(!SND.played){let k=DEFSND[act];if(!k&&el.dataset.d)k=+el.dataset.d>0?'up':'down';if(k)SND.play(k)}
   if(/^(tick|ticksheet|tickdone|tickrev|gtick|gsheet|gdone|moldtog|mstep|marks|mcell)$/.test(act)){const ds=Object.entries(el.dataset);
     const twin=[...document.querySelectorAll(`[data-act="${act}"]`)].find(x=>ds.every(([k,v])=>x.dataset[k]===v));if(twin){twin.classList.remove('pop');void twin.offsetWidth;twin.classList.add('pop')}}});
 window.addEventListener('error',e=>{console.error(e.error||e.message)});
 document.addEventListener('change',e=>{const el=e.target.closest('[data-chg]');if(el&&C[el.dataset.chg]){GEN++;C[el.dataset.chg](el)}});
 /* Test syllabus is built only when you open it. */
-document.addEventListener('toggle',e=>{const d=e.target;if(d.open&&d.dataset&&d.dataset.lazy==='syl'&&!d.dataset.done){const t=testById(d.dataset.id);if(t){d.insertAdjacentHTML('beforeend',sylHtml(t));d.dataset.done='1'}}},true);
+document.addEventListener('toggle',e=>{const d=e.target;if(d.open&&d.dataset&&d.dataset.lazy==='syl'&&!d.dataset.done){const t=testById(d.dataset.id);if(t){d.insertAdjacentHTML('beforeend',ICO(sylHtml(t)));d.dataset.done='1'}}},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&M)closeM()});
 
 /* ---------- shared lists: Yakeen 2027 tests + NCERT chapters ---------- */
@@ -1107,4 +1077,4 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 addEventListener('online',()=>{store.flush();store.pull()});addEventListener('offline',()=>saveUi());
 addEventListener('pagehide',()=>store.writeLocal());
 setInterval(()=>{if(document.visibilityState==='visible')store.pull()},60000);
-boot();
+/* boot() is called from features.js, the last script, once every part of the app is loaded. */
