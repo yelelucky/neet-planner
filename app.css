@@ -93,7 +93,7 @@ html.zen-on{overflow:hidden}
   .ng button:hover{background:var(--glass);color:var(--ink)}.ng button:active{transform:scale(.98)}
   .ng button[aria-current="page"]{background:var(--glass2);color:var(--ink);box-shadow:var(--hi),0 0 0 1px var(--line)}
   .ng button[aria-current="page"] .ic{color:var(--acc)}
-  .top .logo,.tabbar,.planseg{display:none}
+  .top .logo,.tabbar,.seg.planseg{display:none}
   .top-in{padding:14px 34px;max-width:1240px;margin:0 auto}.brand b{font-size:22px}.brand span{font-size:12.5px}
   .wrap{max-width:1240px;padding:22px 34px 60px}
   .cgrid,.sgrid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
@@ -213,6 +213,8 @@ details>summary::-webkit-details-marker{display:none}details>summary::after{cont
 .qk:active{transform:scale(.97)}.qk>.ic{width:26px;height:26px;color:var(--acc)}.qk span{min-width:0;display:block}.qk b{display:block;font-size:13.5px;line-height:1.25}.qk small{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qk.warnq{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}.qk.warnq>.ic{color:var(--warn)}
 @media (max-width:560px){.quick{grid-template-columns:1fr}.qk{min-height:56px}}
+@media (max-width:640px){.hero-top>.grow{flex-basis:100%}.hrings{width:100%;justify-content:flex-start;gap:18px;margin-top:4px}.hring{flex-direction:row;gap:10px;min-width:0}.hring small{text-align:left}.hero h1{font-size:21px}}
+.hchip{white-space:nowrap}
 .carryrow{margin-top:12px}
 .sched{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
 .sched>div{padding:10px 8px;border-radius:var(--r1);background:var(--glass);border:1px solid var(--line);font-size:11.5px;color:var(--muted);text-align:center;line-height:1.35}

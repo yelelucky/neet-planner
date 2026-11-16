@@ -1,0 +1,36 @@
+
+CPU slowdown 4x (phone-like) · viewport 375x812
+
+records                          {"chapters":240,"lectureTicks":11534,"revisions":1437,"tests":320,"dayTasks":6786,"mistakes":16000,"focusSessions":14000,"doubts":4000,"total":54077}
+open today                       {"js":15.1,"toScreen":39.4}
+open week                        {"js":65,"toScreen":87.7}
+open month                       {"js":25.4,"toScreen":61}
+open tests                       {"js":45.7,"toScreen":94.1}
+open dash                        {"js":46.6,"toScreen":86.9}
+open mistakes                    {"js":39,"toScreen":71.8}
+open syllabus                    {"js":30.2,"toScreen":111}
+open settings                    {"js":17.2,"toScreen":71}
+open focus                       {"js":50.8,"toScreen":68}
+open revise                      {"js":34.5,"toScreen":147.1}
+open doubts                      {"js":14.3,"toScreen":36.8}
+open stats › progress            {"js":25.9,"toScreen":79.1}
+open stats › revisions           {"js":23.8,"toScreen":55.1}
+open stats › weekly review       {"js":13.9,"toScreen":33.3}
+open tests › analysis            {"js":14.6,"toScreen":56.7}
+tick + untick a box (Today)      {"js":83.6,"toScreen":122}
+next day                         {"js":48.6,"toScreen":83.4}
+week target + then −             {"js":0,"toScreen":28.8}
+month: plan revision on/off      {"js":46.3,"toScreen":61.9}
+tests › given list               {"js":58.5,"toScreen":110.2}
+open a test syllabus             {"toScreen":150.9}
+scroll today                     {"frames":150,"avgMs":16.7,"fps":60,"p95Ms":17.2,"slowFrames":0}
+scroll tests                     {"frames":150,"avgMs":21.3,"fps":47,"p95Ms":69,"slowFrames":17}
+scroll syllabus                  {"frames":150,"avgMs":17.8,"fps":56,"p95Ms":29.7,"slowFrames":5}
+scroll mistakes                  {"frames":150,"avgMs":22,"fps":45,"p95Ms":65.9,"slowFrames":22}
+scroll focus                     {"frames":150,"avgMs":20.5,"fps":49,"p95Ms":46.1,"slowFrames":28}
+scroll doubts                    {"frames":150,"avgMs":21.6,"fps":46,"p95Ms":56.3,"slowFrames":26}
+save to device (2 big parts)     {"ms":25}
+read all data from device        {"ms":258.9,"kb":4652}
+app opens (to first screen)      {"ms":402}
+read whole database              {"ms":146,"docs":157}
+background prep finished         {"atMs":556}

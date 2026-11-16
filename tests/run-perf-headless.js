@@ -23,8 +23,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const boot=await ev(`new Promise(r=>{const c=()=>document.documentElement.classList.contains('app-ready')?r(performance.now()):setTimeout(c,10);c()})`);
   const warm=await ev(`new Promise(r=>{const c=()=>warmUp.done?r(warmUp.done):setTimeout(c,50);c()})`); /* background prep, while Today is on screen */
   await ev(`S.settings.glass='${glass}';applyTheme();true`);
+  const dbRead=await ev(`(async()=>{const t0=performance.now();const d=await IDB.all('docs');return{ms:Math.round(performance.now()-t0),docs:Object.keys(d).length}})()`);
   const res=await ev(`import('/tests/perf.js').then(async()=>{return PERF.run()})`);
-  res['app opens (to first screen)']={ms:Math.round(boot)};res['background prep finished']={atMs:Math.round(warm)};
+  res['app opens (to first screen)']={ms:Math.round(boot)};res['read whole database']=dbRead;res['background prep finished']={atMs:Math.round(warm)};
   console.log(`\nCPU slowdown ${rate}x (${rate>1?'phone-like':'this PC'}) · viewport 375x812\n`);
   for(const [k,v] of Object.entries(res))console.log(k.padEnd(32),JSON.stringify(v));
   ws.close();ch.kill();process.exit(0)})().catch(e=>{console.error(e);ch.kill();process.exit(1)});

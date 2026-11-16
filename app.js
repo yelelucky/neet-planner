@@ -72,7 +72,7 @@ const MDOCS=['days','mis','foc','dbt'];
 function docKeys(){const k=['settings','tests','plans',...SUBJ.map(s=>'ch-'+s.k)];MDOCS.forEach(p=>Object.keys(S[p]).forEach(m=>k.push(p+'-'+m)));k.push('rvw');return k}
 function getDocVal(k){if(k==='settings')return S.settings;if(k==='tests')return S.tests;if(k==='plans')return S.plans;
   if(k==='rvw')return S.rvw;if(k.startsWith('ch-'))return S.ch[k.slice(3)]||[];const i=k.indexOf('-'),p=k.slice(0,i);if(MDOCS.includes(p))return S[p][k.slice(i+1)]??null;return null}
-function applyDoc(k,v){GEN++;v=clone(v);
+function applyDoc(k,v,own){GEN++;if(!own)v=clone(v);
   {const i=k.indexOf('-'),p=k.slice(0,i);if(i>0&&MDOCS.includes(p)){const m=k.slice(i+1);if(v==null)delete S[p][m];else S[p][m]=v;return}}
   if(v==null)return;
   if(k==='rvw'){S.rvw=v;return}
@@ -108,7 +108,7 @@ const store={mode:'pending',dirty:new Set(),local:new Set(),timer:null,ltimer:nu
   /* Bring in changes made on your other devices. Parts you changed here and have not sent yet are kept. */
   async pull(){if(this.mode!=='cloud'||this.pulling||!CLOUD.sess||!navigator.onLine)return;this.pulling=true;
     try{const rows=await CLOUD.pull(this.cursor);let ch=false;const put=[];
-      rows.forEach(r=>{if(r.updated_at&&(!this.cursor||r.updated_at>this.cursor))this.cursor=r.updated_at;const k=r.k;if(this.dirty.has(k)||this.local.has(k))return;
+      rows.forEach(r=>{if(r.updated_at&&(!this.cursor||r.updated_at>this.cursor))this.cursor=r.updated_at;const k=r.k;if(this.dirty.has(k))return; /* parts changed here and not sent yet win; they go up on the next save */
         const js=stable(r.v??null);if(this.last[k]===js)return;if(this.at[k]&&r.at<this.at[k]&&this.last[k]!==undefined)return;
         this.last[k]=js;this.at[k]=r.at;applyDoc(k,r.v);put.push(k);ch=true});
       if(put.length){put.forEach(k=>this.local.add(k))}this.metaDirty=true;await this.writeLocal();this.synced=Date.now();
@@ -622,7 +622,7 @@ function vOverview(){const td=today();const ex=examDays();const stk=streak();con
   return h}
 
 /* ---------- MISTAKES ---------- */
-function allMis(){const m=memo('am');let v=m.get(0);if(!v){v=Object.values(S.mis).flat().filter(Boolean);m.set(0,v)}return v}
+function allMis(){return keep('am',['mis'],()=>Object.values(S.mis).flat().filter(Boolean))}
 function mistakeRank(filter){const mm=memo('mr'),key=filter||'all';if(mm.has(key))return mm.get(key);const m={};allMis().filter(x=>!filter||filter==='all'||x.s===filter).forEach(x=>{const k=x.s+'|'+x.ch;(m[k]=m[k]||{s:x.s,name:x.ch,n:0,t:{}}).n++;m[k].t[x.type]=(m[k].t[x.type]||0)+1});const out=Object.values(m).sort((a,b)=>b.n-a.n);mm.set(key,out);return out}
 function vMistakes(){const f=V.misF;const rank=mistakeRank(f);const all=FEAT.misAll(f);
   let h=`<div class="row"><h1 class="grow" style="font-size:22px">🔍 Mistake log</h1><button class="btn pri" data-act="addmis">＋ Log a mistake</button></div>
@@ -1058,7 +1058,7 @@ async function syncShared(force,ncertOnly){const SH=window.SHARED||{};
    1. Open this device's copy (IndexedDB) and show it at once.  2. If signed in, send unsynced changes and fetch changes from other devices. */
 async function boot(){let docs=null,meta={};
   try{docs=await IDB.all('docs');meta=await IDB.all('meta')}catch(e){console.error(e);store.idb=false}
-  if(docs&&Object.keys(docs).length){S=fresh();GEN++;Object.entries(docs).forEach(([k,d])=>{applyDoc(k,d&&d.v);store.at[k]=d&&d.at||0})}
+  if(docs&&Object.keys(docs).length){S=fresh();GEN++;Object.entries(docs).forEach(([k,d])=>{applyDoc(k,d&&d.v,true);store.at[k]=d&&d.at||0})}
   else if(loadLocal()&&store.idb){store.markAll()} /* older copy saved in this browser: move it into IndexedDB */
   (meta.pending||[]).forEach(k=>store.dirty.add(k));store.cursor=meta.cursor||null;
   if(CLOUD.on&&meta.session){CLOUD.sess=meta.session;store.mode='cloud'}else store.mode='local';

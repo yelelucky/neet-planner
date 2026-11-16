@@ -10,6 +10,14 @@ const clock=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=
 const sw=(act,on,label)=>`<button class="sw" role="switch" data-act="${act}" aria-checked="${!!on}" aria-label="${label}"><i></i></button>`;
 const ymOf=dn=>toIso(dn).slice(0,7);
 
+/* ---------- results that stay valid until their data changes ----------
+   Every save or sync names the parts it touched ('foc-2026-11', 'ch-phy', …). A kept result is reused until one of the parts it depends on changes,
+   so long histories (thousands of sessions, mistakes, doubts) are sorted once, not on every tap. */
+const DV={},KEEP={};
+const bump=k=>{const p=String(k).split('-')[0];DV[p]=(DV[p]||0)+1};
+function keep(name,deps,fn,extra){const sig=deps.map(d=>DV[d]||0).join('.')+'|'+(extra||'');const c=KEEP[name];if(c&&c.sig===sig)return c.v;const v=fn();KEEP[name]={sig,v};return v}
+{const mark=store.mark.bind(store);store.mark=(...ks)=>{ks.forEach(bump);mark(...ks)};const apply=applyDoc;applyDoc=function(k,v,own){bump(k);return apply(k,v,own)}}
+
 /* ---------- shell: side menu on wide screens, bottom bar on phones ---------- */
 const NAV=[['today','Today','today'],['week','Week','week'],['month','Month','month'],['focus','Focus','focus'],['revise','Revise','repeat'],['tests','Tests','target'],
   ['dash','Insights','bars'],['mistakes','Mistakes','search'],['doubts','Doubts','doubt'],['syllabus','Syllabus','book'],['settings','Settings','gear']];
@@ -29,7 +37,8 @@ const VL={reg:{},n:0,raf:0,
   make(items,row,h,cls){const id='vl'+(++this.n);this.reg[id]={items,row,h};return`<div class="vl ${cls||''}" data-vl="${id}" style="height:${items.length*h}px;--rh:${h}px"><div class="vl-in"></div></div>`},
   mount(){const live={};document.querySelectorAll('[data-vl]').forEach(el=>{live[el.dataset.vl]=1;this.draw(el)});Object.keys(this.reg).forEach(k=>{if(!live[k])delete this.reg[k]})},
   draw(el){const r=this.reg[el.dataset.vl];if(!r)return;const top=el.getBoundingClientRect().top,vh=innerHeight,n=r.items.length;
-    const a=clamp(Math.floor((-top-vh*.6)/r.h),0,n),b=clamp(Math.ceil((-top+vh*1.6)/r.h),0,n);if(el._a===a&&el._b===b)return;el._a=a;el._b=b;
+    /* rows are drawn in blocks of 8, with spare rows above and below, so normal scrolling redraws only now and then */
+    const a=clamp(Math.floor((-top-vh*.7)/r.h/8)*8,0,n),b=clamp(Math.ceil((-top+vh*1.7)/r.h/8)*8,0,n);if(el._a===a&&el._b===b)return;el._a=a;el._b=b;
     const inn=el.firstElementChild;inn.style.transform=`translateY(${a*r.h}px)`;inn.innerHTML=ICO(r.items.slice(a,b).map(r.row).join(''))},
   scroll(){if(this.raf)return;this.raf=requestAnimationFrame(()=>{this.raf=0;document.querySelectorAll('[data-vl]').forEach(el=>this.draw(el))})}};
 addEventListener('scroll',()=>VL.scroll(),{passive:true});addEventListener('resize',()=>VL.scroll(),{passive:true});
@@ -39,8 +48,8 @@ const FXN={count(m){if(FX.reduced())return;m.querySelectorAll('.big.num,.hchip .
     const t0=performance.now(),D=650;const step=now=>{if(!tn.isConnected)return;const k=Math.min(1,(now-t0)/D),e=1-Math.pow(1-k,3);tn.nodeValue=String(Math.round(to*e));if(k<1)requestAnimationFrame(step)};tn.nodeValue='0';requestAnimationFrame(step)})}};
 
 /* ---------- study-hours log ---------- */
-function focAll(){const m=memo('fa');let v=m.get(0);if(!v){v=Object.values(S.foc).flat().filter(Boolean).sort((a,b)=>b.t-a.t);m.set(0,v)}return v}
-function focDays(){const m=memo('fd');let v=m.get(0);if(!v){v=new Map();focAll().forEach(x=>{let r=v.get(x.d);if(!r)v.set(x.d,r={tot:0,phy:0,chem:0,zoo:0,bot:0});r.tot+=x.m;r[x.s]=(r[x.s]||0)+x.m});m.set(0,v)}return v}
+function focAll(){return keep('fa',['foc'],()=>Object.values(S.foc).flat().filter(Boolean).sort((a,b)=>b.t-a.t))}
+function focDays(){return keep('fd',['foc'],()=>{const v=new Map();focAll().forEach(x=>{let r=v.get(x.d);if(!r)v.set(x.d,r={tot:0,phy:0,chem:0,zoo:0,bot:0});r.tot+=x.m;r[x.s]=(r[x.s]||0)+x.m});return v})}
 const NOFOC={tot:0,phy:0,chem:0,zoo:0,bot:0};
 const focDay=dn=>focDays().get(dn)||NOFOC;
 function focLog(min,s,ch,dn,t){const ym=ymOf(dn);(S.foc[ym]=S.foc[ym]||[]).push({id:uid(),d:dn,t:t||Date.now(),m:min,s,ch:ch||''});store.mark('foc-'+ym)}
@@ -132,19 +141,22 @@ function vFocus(){const s=TM.st,c=TM.cfg(),td=today();let h='';
 /* ---------- spaced revision ----------
    A chapter comes back for revision after growing gaps (Settings → Revision spacing). The count is the number of "Revised" ticks. */
 function srGaps(){const a=(S.settings.sriv||[]).map(Number).filter(n=>n>=1&&n<=365);return a.length?a:[1,3,7,14,30,60]}
-function srData(){const m=memo('sr');let v=m.get(0);if(v)return v;const td=today(),iv=srGaps(),tdItems=new Set((dayRec(td)?.items||[]).filter(i=>i.k==='rev').map(i=>i.ch));
+function srData(){return keep('sr',['ch','days','settings'],srBuild,today())}
+function srBuild(){let v;const td=today(),iv=srGaps(),tdItems=new Set((dayRec(td)?.items||[]).filter(i=>i.k==='rev').map(i=>i.ch));
   v={over:[],today:[],soon:[],later:[],early:[],all:[]};
   SUBJ.forEach(s=>S.ch[s.k].forEach(c=>{const revs=c.revs||[];let st=0;for(const n in c.p||{}){const p=c.p[n];for(const k in p)if(p[k]>st)st=p[k]}if(c.sheet>st)st=c.sheet;if(c.done>st)st=c.done;
     if(!revs.length&&!st)return;const row={c,s:s.k,n:revs.length,last:revs.length?Math.max(...revs):0,on:tdItems.has(c.id),done:revs.includes(td)};
     if(!revs.length&&st<=EARLY){row.due=null;v.early.push(row);return}
     const base=row.last||st;row.gap=iv[Math.min(row.n,iv.length-1)];row.due=base+row.gap;v.all.push(row);
     (row.due<td?v.over:row.due===td?v.today:row.due<=td+7?v.soon:v.later).push(row)}));
-  ['over','today','soon','later'].forEach(k=>v[k].sort((a,b)=>a.due-b.due));m.set(0,v);return v}
+  ['over','today','soon','later'].forEach(k=>v[k].sort((a,b)=>a.due-b.due));return v}
+/* subject panels; long lists draw their first rows at once and the rest a moment later */
+function srGroups(list,row){const g={};list.forEach(x=>(g[x.s]=g[x.s]||[]).push(x));return`<div class="sgrid">${SUBJ.filter(s=>g[s.k]).map(s=>`<div class="subj ${sc(s.k)}"><div class="subj-h"><span>${s.e}</span><h3>${s.n}</h3><span class="grow"></span><span class="pill">${plural(g[s.k].length,'chapter')}</span></div><div class="sublist">${MORE.list(g[s.k].map(x=>()=>row({x})),5)}</div></div>`).join('')}</div>`}
 function vRevise(){const d=srData(),td=today(),gaps=srGaps();
   const row=({x})=>{const od=x.due!=null&&x.due<td;const lab=x.due==null?'<span class="pill warnp">Studied earlier, never revised</span>':od?`<span class="pill red">Overdue by ${plural(td-x.due,'day')}</span>`:x.due===td?'<span class="pill ink">Due today</span>':`<span class="pill">Due ${fDM(x.due)} · in ${plural(x.due-td,'day')}</span>`;
     return`<div class="lrow ${od?'backlog':''}"><div class="lmain"><b>${esc(x.c.name)}</b><div class="pills">${lab}<span class="pill">🔁 Revised ${x.n}×</span></div><div class="small muted">${x.last?'Last revised '+fDM(x.last):'Not revised yet'}${x.gap?` · gap now ${plural(x.gap,'day')}`:''}</div></div>
       <div class="lside">${x.done?'<span class="pill ok">✅ Revised today</span>':x.on?'<span class="pill planp">📌 On today’s list</span>':`<button class="btn sm" data-act="sradd" data-id="${x.c.id}">＋ Today</button>`}</div></div>`};
-  const sect=(title,sub,list,empty)=>`<section class="sec"><div class="sec-h"><h2>${title}</h2><span class="sub">${sub}</span></div>${list.length?sgroups(bySubj(list,x=>x.c.id),row):empty?`<div class="muted small">${empty}</div>`:''}</section>`;
+  const sect=(title,sub,list,empty)=>`<section class="sec"><div class="sec-h"><h2>${title}</h2><span class="sub">${sub}</span></div>${list.length?srGroups(list,row):empty?`<div class="muted small">${empty}</div>`:''}</section>`;
   const due=[...d.over,...d.today],todo=due.filter(x=>!x.on&&!x.done);
   let h=`<div class="grid2 kpis k3"><div class="card"><div class="small muted">🔴 Overdue</div><div class="big num" style="color:var(--red)">${d.over.length}</div></div><div class="card"><div class="small muted">📅 Due today</div><div class="big num">${d.today.length}</div></div><div class="card"><div class="small muted">🕒 Next 7 days</div><div class="big num">${d.soon.length}</div></div></div>
     <div class="card note" style="margin-top:12px">A chapter returns after ${gaps.join(', ')} days, one step each time you tick <b>Revised</b> on Today. These are suggestions for the evening revision; you still choose what goes on your day.${todo.length?`<div style="margin-top:10px"><button class="btn pri" data-act="sraddall">＋ Add all ${todo.length} due to today’s revision</button></div>`:''}</div>`;
@@ -157,7 +169,8 @@ function vRevise(){const d=srData(),td=today(),gaps=srGaps();
   return h}
 
 /* ---------- test analysis ---------- */
-function vAnalysis(){const g=S.tests.filter(t=>t.given&&scorePct(t)!=null).sort((a,b)=>a.given-b.given),n=g.length;
+function vAnalysis(){return keep('ana',['mis','tests','ch'],anaBuild,innerWidth<600)}
+function anaBuild(){const g=S.tests.filter(t=>t.given&&scorePct(t)!=null).sort((a,b)=>a.given-b.given),n=g.length;
   let h=`<section class="sec"><div class="sec-h"><h2>📊 Test analysis</h2><span class="sub">From the marks and mistakes you entered</span></div>`;
   if(!n)h+=emptyBox('No marks entered yet. After a test, tap “Mark as given” and enter your score. The analysis builds itself from there.');
   else{const ps=g.map(scorePct),avg=ps.reduce((a,b)=>a+b,0)/n,best=Math.max(...ps),last=ps[n-1],prev=n>1?ps[n-2]:null,dl=prev==null?null:Math.round((last-prev)*10)/10;
@@ -166,7 +179,7 @@ function vAnalysis(){const g=S.tests.filter(t=>t.given&&scorePct(t)!=null).sort(
     const sub=SUBJ.map(s=>{const v=g.map(t=>t.m[s.k]).filter(x=>x!=null);return{s,n:v.length,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null,last:v.length?v[v.length-1]:null}});const smx=Math.max(1,...sub.map(x=>x.avg||0));
     h+=`</section><section class="sec"><div class="sec-h"><h2>🧭 Subject-wise marks</h2><span class="sub">Average of the subject marks you entered</span></div><div class="card hbars">${sub.some(x=>x.n)?sub.map(x=>`<div class="hb ${sc(x.s.k)}" data-tip="${esc(x.s.n+': '+(x.n?'average '+x.avg.toFixed(1)+' over '+plural(x.n,'test')+', last '+x.last:'no subject marks entered'))}"><span class="hl">${x.s.e} ${x.s.n}</span><div class="ht"><i style="width:${x.avg?pct(x.avg,smx):0}%"></i></div><b class="num">${x.avg==null?'–':x.avg.toFixed(1)}</b></div>`).join(''):'<div class="muted small">Enter subject-wise marks when you save a test to see this.</div>'}</div>`}
   h+=`</section>`;
-  const all=allMis(),tm=all.filter(x=>/^Test:/.test(x.src||''));const rank=l=>{const m={};l.forEach(x=>{const k=x.s+'|'+x.ch;(m[k]=m[k]||{s:x.s,name:x.ch,n:0}).n++});return Object.values(m).sort((a,b)=>b.n-a.n)};
+  const all=allMis(),tm=all.filter(x=>x.src&&x.src.startsWith('Test:'));const rank=l=>{const m={};l.forEach(x=>{const k=x.s+'|'+x.ch;(m[k]=m[k]||{s:x.s,name:x.ch,n:0}).n++});return Object.values(m).sort((a,b)=>b.n-a.n)};
   const wk=rank(tm).slice(0,10),wmx=wk[0]?.n||1;
   h+=`<section class="sec"><div class="sec-h"><h2>⚠️ Weak chapters in tests</h2><span class="sub">Most mistakes logged from tests</span></div><div class="card stack">${wk.length?wk.map(x=>`<div class="${sc(x.s)}"><div class="row"><span class="dot"></span><span class="grow">${esc(x.name)}</span><b class="num">${x.n}</b></div><div class="bar" style="margin-top:5px"><i style="width:${pct(x.n,wmx)}%"></i></div></div>`).join(''):'<div class="muted small">No mistakes logged from a test yet. Open a test’s marks and tap “Log mistakes from this test”.</div>'}</div></section>`;
   /* repeated mistakes: same chapter and same topic logged twice or more; or one chapter with 3+ mistakes of one type */
@@ -177,7 +190,7 @@ function vAnalysis(){const g=S.tests.filter(t=>t.given&&scorePct(t)!=null).sort(
   return h}
 
 /* ---------- doubts ---------- */
-function dbAll(){const m=memo('db');let v=m.get(0);if(!v){v=Object.values(S.dbt).flat().filter(Boolean).sort((a,b)=>b.t-a.t);m.set(0,v)}return v}
+function dbAll(){return keep('db',['dbt'],()=>Object.values(S.dbt).flat().filter(Boolean).sort((a,b)=>b.t-a.t))}
 function dbSave(q,s){const td=today(),ym=ymOf(td);(S.dbt[ym]=S.dbt[ym]||[]).push({id:uid(),d:td,t:Date.now(),s,q,ok:0});store.mark('dbt-'+ym)}
 function dbFind(d){return(S.dbt[d.m]||[]).find(x=>x.id===d.id)}
 function vDoubts(){const all=dbAll(),open=all.filter(x=>!x.ok),done=all.filter(x=>x.ok),list=V.dbf==='done'?done:open;
@@ -206,9 +219,10 @@ function vReview(){const td=today(),cur=monOf(td),ws=V.rw==null?cur:V.rw,we=ws+6
 
 /* ---------- milestones ---------- */
 const MS=[['st',[7,30,100],n=>`${n}-day streak`,'🔥'],['lec',[25,100,250,500],n=>`${n} lectures done`,'🎬'],['hr',[10,50,100,250,500],n=>`${n} study hours`,'🕒'],['chp',[5,20,50],n=>`${n} chapters complete`,'🏁'],['tst',[5,15,30],n=>`${n} tests given`,'🎯'],['rev',[25,100,250],n=>`${n} revisions`,'🔁']];
-function msTotals(){const m=memo('ms');let v=m.get(0);if(v)return v;v={st:streak(),lec:0,hr:0,chp:0,tst:0,rev:0};
+function msTotals(){return keep('ms',['ch','tests','foc','days','plans'],msBuild,today())}
+function msBuild(){const v={st:streak(),lec:0,hr:0,chp:0,tst:0,rev:0};
   SUBJ.forEach(s=>S.ch[s.k].forEach(c=>{for(let n=1;n<=c.lec;n++)if(lecDone(c,s.k,n)>EARLY)v.lec++;if(c.done>EARLY)v.chp++;v.rev+=(c.revs||[]).length}));
-  v.tst=S.tests.filter(t=>t.given).length;v.hr=Math.floor(focAll().reduce((a,x)=>a+x.m,0)/60);m.set(0,v);return v}
+  v.tst=S.tests.filter(t=>t.given).length;v.hr=Math.floor(focAll().reduce((a,x)=>a+x.m,0)/60);return v}
 function msList(){const t=msTotals(),had=S.settings.ms||[];return MS.flatMap(([k,th,name,e])=>th.map(n=>({id:k+n,name:name(n),e,n,cur:t[k],got:t[k]>=n||had.includes(k+n)})))}
 
 /* ---------- pieces the planner screens ask for ---------- */
@@ -223,8 +237,7 @@ const FEAT={gOn:false,t:0,
     return`<section class="sec"><div class="grid2"><div class="card"><div class="small muted">🕒 Study time this week</div><div class="big num">${fmtMin(wk)}</div><div class="small muted">from the focus timer</div></div><div class="card"><div class="small muted">⏲️ Total study time</div><div class="big num">${Math.floor(tot/60)}<span class="unit">h</span></div><div class="small muted">${focAll().length} sessions</div></div></div></section>
       <section class="sec"><div class="sec-h"><h2>🏅 Milestones</h2><span class="sub">${got} of ${ml.length} reached</span></div><div class="card msgrid">${ml.map(x=>`<div class="ms ${x.got?'got':''}" data-tip="${esc(x.name+' · '+(x.got?'reached':x.cur+' so far'))}">${x.e}<b>${x.name}</b></div>`).join('')}</div></section>`},
   vReview,vAnalysis,
-  misAll(f){const m=memo('ma'),k=f+'|'+V.misQ+'|'+V.misH;let v=m.get(k);if(!v){const q=V.misQ.trim().toLowerCase();
-    v=allMis().filter(x=>(f==='all'||x.s===f)&&(!V.misH||!x.fx)&&(!q||(x.ch+' '+(x.topic||'')+' '+(x.note||'')).toLowerCase().includes(q))).sort((a,b)=>b.d-a.d);m.set(k,v)}return v},
+  misAll(f){const q=V.misQ.trim().toLowerCase();return keep('ma',['mis'],()=>allMis().filter(x=>(f==='all'||x.s===f)&&(!V.misH||!x.fx)&&(!q||(x.ch+' '+(x.topic||'')+' '+(x.note||'')).toLowerCase().includes(q))).sort((a,b)=>b.d-a.d),f+'|'+q+'|'+V.misH)},
   misTools(){return`<div class="row tools"><input type="search" class="grow" data-chg="misq" value="${esc(V.misQ)}" placeholder="Search chapter, topic or note" aria-label="Search mistakes"><button class="chip" data-act="mish" aria-pressed="${V.misH}">Hide fixed</button></div>`},
   misList(all){if(!all.length)return'';return VL.make(all,x=>{const t=MTYPES.find(m=>m.k===x.type)||MTYPES[0],mm=ymOf(x.d);
     return`<div class="vrow ${sc(x.s)} ${x.fx?'fixed':''}"><span class="dot"></span><div class="grow"><b class="clamp1">${esc(x.ch)}${x.topic?' · '+esc(x.topic):''}</b><div class="small muted clamp1">${t.e} ${t.n} · ${esc(x.src||'')} · ${fDM(x.d)}</div>${x.note?`<div class="small clamp1 mnote">💡 ${esc(x.note)}</div>`:''}</div>
